@@ -293,6 +293,29 @@ def test_parse_siri_valid_and_warning_paths() -> None:
     assert parse_iso_datetime("bad") is None
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2026-01-15T10:00:00", "2026-01-15T10:00:00+00:00"),
+        ("2026-07-15T10:00:00", "2026-07-15T10:00:00+01:00"),
+        ("2026-07-15T10:00:00Z", "2026-07-15T11:00:00+01:00"),
+        ("2026-07-15T10:00:00-04:00", "2026-07-15T15:00:00+01:00"),
+        ("2026-10-25T01:30:00+01:00", "2026-10-25T01:30:00+01:00"),
+        ("2026-10-25T01:30:00+00:00", "2026-10-25T01:30:00+00:00"),
+    ],
+)
+def test_siri_timestamp_uses_uk_service_timezone(value: str, expected: str) -> None:
+    parsed = parse_iso_datetime(value)
+    assert parsed is not None
+    assert parsed.isoformat() == expected
+
+
+@pytest.mark.parametrize("value", ["2026-03-29T01:30:00", "2026-10-25T01:30:00"])
+def test_offset_free_siri_timestamp_at_clock_change_is_rejected(value: str) -> None:
+    """Do not invent an instant for a missing or repeated UK wall-clock time."""
+    assert parse_iso_datetime(value) is None
+
+
 def _trip(trip_id: str = "T14", offset: int = 0) -> Trip:
     return Trip(
         trip_id=trip_id,

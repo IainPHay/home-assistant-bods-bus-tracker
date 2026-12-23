@@ -401,30 +401,23 @@ def discover_stop_services(gtfs_path: Path, stop_id: str) -> StopDiscovery:
                 set(trips),
             )
 
-    discovered: dict[tuple[str, str], dict[str, object]] = {}
+    discovered: dict[tuple[str, str], tuple[str, set[str]]] = {}
     for trip_id in calling_trip_ids:
         route_id, headsign = trips[trip_id]
         route, noc, operator_name = routes[route_id]
         key = (noc, route)
-        item = discovered.setdefault(
-            key,
-            {"operator_name": operator_name, "headsigns": set()},
-        )
+        _, headsigns = discovered.setdefault(key, (operator_name, set()))
         if headsign:
-            cast_set = item["headsigns"]
-            assert isinstance(cast_set, set)
-            cast_set.add(headsign)
+            headsigns.add(headsign)
 
     choices = []
-    for (noc, route), item in discovered.items():
-        headsigns_obj = item["headsigns"]
-        assert isinstance(headsigns_obj, set)
+    for (noc, route), (operator_name, headsigns) in discovered.items():
         choices.append(
             ServiceChoice(
                 operator_noc=noc,
                 route=route,
-                operator_name=str(item["operator_name"]),
-                headsigns=tuple(sorted(str(value) for value in headsigns_obj)),
+                operator_name=operator_name,
+                headsigns=tuple(sorted(headsigns)),
             )
         )
     choices.sort(key=lambda choice: (choice.route.casefold(), choice.operator_name.casefold()))
@@ -584,11 +577,21 @@ def xml_text(parent: ET.Element, path: str, default: str = "") -> str:
 
 
 def parse_iso_datetime(value: str) -> datetime | None:
+    """Parse SIRI timestamps in UK service time, never the host timezone."""
     value = (value or "").strip()
     if not value:
         return None
     try:
-        return datetime.fromisoformat(value).astimezone(LOCAL_TZ)
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None:
+            # An offset-free SIRI timestamp is interpreted as English local time.
+            # At clock changes, an ambiguous or nonexistent wall time cannot
+            # safely identify a live journey without an explicit UTC offset.
+            local = parsed.replace(tzinfo=LOCAL_TZ)
+            if local.utcoffset() != local.replace(fold=1).utcoffset():
+                return None
+            return local
+        return parsed.astimezone(LOCAL_TZ)
     except ValueError:
         return None
 
@@ -844,10 +847,8 @@ def calculate_candidates(
                 match_stats["ambiguous"] += 1
             else:
                 match_stats["unmatched"] += 1
-            if matched_trip is None:
-                continue
-
-        assert matched_trip is not None
+        if matched_trip is None:
+            continue
         progress = estimate_delay_and_progress(vehicle, matched_trip, service_date)
         if progress is None:
             continue
@@ -1039,14 +1040,18 @@ def make_snapshot(
     route_errors: dict[str, str],
     parse_warnings: list[str],
     max_live_age_seconds: int,
+    *,
+    candidate_result: tuple[list[Candidate], dict[str, int]] | None = None,
 ) -> dict[str, object]:
-    candidates, match_stats = calculate_candidates(
-        trips,
-        vehicles,
-        now,
-        target_stop=target_stop,
-        max_live_age_seconds=max_live_age_seconds,
-    )
+    if candidate_result is None:
+        candidate_result = calculate_candidates(
+            trips,
+            vehicles,
+            now,
+            target_stop=target_stop,
+            max_live_age_seconds=max_live_age_seconds,
+        )
+    candidates, match_stats = candidate_result
 
     per_service: dict[str, dict[str, object]] = {}
     for service in services:

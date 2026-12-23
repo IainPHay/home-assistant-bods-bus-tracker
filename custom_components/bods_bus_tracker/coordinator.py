@@ -18,7 +18,6 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import (
     ServiceSpec,
     Trip,
-    make_snapshot,
     parse_service_key,
     parse_siri,
 )
@@ -48,7 +47,7 @@ from .const import (
 )
 from .gtfs import SharedGTFSRegionIndex
 from .live_feed import BODSLiveFeedClient, BODSLiveFeedResult
-from .stop_view import apply_stop_view
+from .stop_view import make_stop_snapshot
 from .walking import apply_walking_guidance, normalise_dynamic_walking_minutes
 
 _LOGGER = logging.getLogger(__name__)
@@ -300,6 +299,7 @@ class BODSBusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "unavailable",
             )
 
+        # Unchanged sensor values can still be freshly reported by Home Assistant.
         reported = getattr(state, "last_reported", None) or state.last_updated
         if reported is not None:
             reported_local = reported.astimezone(now.tzinfo) if now.tzinfo else reported
@@ -381,7 +381,7 @@ class BODSBusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
 
         snapshot = await self.hass.async_add_executor_job(
-            make_snapshot,
+            make_stop_snapshot,
             self._trips,
             self._gtfs_info,
             vehicles,
@@ -392,17 +392,7 @@ class BODSBusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             route_errors,
             warnings,
             MAX_LIVE_AGE_SECONDS,
-        )
-        snapshot = await self.hass.async_add_executor_job(
-            apply_stop_view,
-            snapshot,
-            self._trips,
-            vehicles,
-            now,
-            self.stop_atco,
-            self.services,
             self.stop_view,
-            MAX_LIVE_AGE_SECONDS,
         )
 
         self._log_live_health_transition(str(snapshot.get("health", "unknown")))

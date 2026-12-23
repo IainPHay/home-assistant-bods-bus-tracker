@@ -2,11 +2,25 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
+from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
-from custom_components.bods_bus_tracker.api import LiveVehicle, ServiceSpec, StopTime, Trip
-from custom_components.bods_bus_tracker.stop_view import apply_stop_view
+import pytest
+
+from custom_components.bods_bus_tracker.api import (
+    LiveVehicle,
+    ServiceSpec,
+    StopTime,
+    Trip,
+    calculate_candidates,
+    make_snapshot,
+)
+from custom_components.bods_bus_tracker.stop_view import (
+    apply_stop_view,
+    make_stop_snapshot,
+)
 
 TZ = ZoneInfo("Europe/London")
 
@@ -194,3 +208,45 @@ def test_arrivals_mode_selects_incoming_journey() -> None:
     assert result["next_bus"]["stop_role"] == "destination"
     assert result["next_bus"]["previous_stop"] == "Previous Stop"
     assert result["next_departure"]["trip_id"] == "outbound-1"
+
+
+@pytest.mark.parametrize("stop_view", ["departures", "arrivals", "both"])
+@pytest.mark.parametrize("scenario", ["live", "timetable", "empty", "many_arrivals"])
+def test_stop_snapshot_reuses_complete_candidates(stop_view: str, scenario: str) -> None:
+    """One ETA calculation produces the same public snapshot as the old two-pass path."""
+    now = datetime(2026, 8, 26, 11, 59, 10, tzinfo=TZ)
+    inbound = _inbound_trip()
+    outbound = _outbound_trip()
+    trips = [inbound, outbound]
+    vehicles = []
+    if scenario == "live":
+        vehicles = [
+            _vehicle_for(inbound, "IN100", now, 55.100, -1.100),
+            _vehicle_for(outbound, "OUT200", now, 55.100, -1.100),
+        ]
+    elif scenario == "empty":
+        trips = []
+    elif scenario == "many_arrivals":
+        # The boardable departure is beyond the initial 12-row snapshot window.
+        trips = [
+            replace(inbound, trip_id=f"inbound-{i}") for i in range(13)
+        ] + [outbound]
+    services = [ServiceSpec("TEST", "T1")]
+    args = (trips, {"test": True}, vehicles, now, "T", "Terminus", services, {}, [], 180)
+    spy = MagicMock(wraps=calculate_candidates)
+    with (
+        patch("custom_components.bods_bus_tracker.api.calculate_candidates", spy),
+        patch("custom_components.bods_bus_tracker.stop_view.calculate_candidates", spy),
+    ):
+        legacy = apply_stop_view(
+            make_snapshot(*args), trips, vehicles, now, "T", services, stop_view, 180
+        )
+        assert spy.call_count == 2
+        spy.reset_mock()
+        result = make_stop_snapshot(*args, stop_view)
+        assert spy.call_count == 1
+
+    assert result == legacy
+    if scenario == "many_arrivals":
+        assert len(result["arrivals"]) == 12
+        assert result["next_departure"]["trip_id"] == "outbound-1"

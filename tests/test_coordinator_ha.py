@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from homeassistant.config_entries import ConfigSubentryData
+from homeassistant.core import State
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -226,6 +227,19 @@ async def test_dynamic_walking_stale_state_falls_back(hass) -> None:
 
     assert values[1] == "static_fallback"
     assert values[4] == "stale"
+
+
+async def test_fresh_report_of_unchanged_walking_value_is_not_stale(hass) -> None:
+    """HA State.last_reported advances even when last_updated does not."""
+    coordinator, _, _ = _coordinator(hass, dynamic=True, walking_entity="sensor.walk")
+    now = datetime.now(TZ)
+    state = State(
+        "sensor.walk", "8", {"unit_of_measurement": "min"},
+        last_updated=now - timedelta(hours=1), last_reported=now,
+    )
+    with patch("homeassistant.core.StateMachine.get", return_value=state):
+        values = coordinator._walking_guidance_values(now)
+    assert values == (8, "dynamic", 8.0, False, "ok")
 
 
 async def test_dynamic_walking_valid_state_rounds_up(hass) -> None:

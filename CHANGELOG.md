@@ -5,6 +5,9 @@
 - Fixed duplicate departures and arrivals caused by equivalent journeys appearing in multiple active GTFS calendars, which could also prevent live matching (issue #13).
 - Preserve journeys with different stopping patterns or intermediate times, and simultaneous journeys within the same calendar; existing conservative ambiguity handling remains in place.
 - Rebuild older parsed GTFS caches automatically on upgrade so previously indexed duplicates are removed.
+- Calculate live matching and ETA candidates once per stop refresh, reusing the complete result for diagnostics and arrival/departure views.
+- Interpret SIRI timestamps without a UTC offset in Europe/London, regardless of the Home Assistant host timezone; reject offset-free ambiguous or nonexistent times at clock changes rather than guessing.
+- Clarify that Arrivals includes intermediate calls as well as terminating journeys.
 
 ## 0.6.0 — 2026-09-13
 

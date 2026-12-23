@@ -13,7 +13,15 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from .api import LiveVehicle, ServiceSpec, Trip, calculate_candidates, candidate_dict
+from .api import (
+    Candidate,
+    LiveVehicle,
+    ServiceSpec,
+    Trip,
+    calculate_candidates,
+    candidate_dict,
+    make_snapshot,
+)
 from .const import (
     AT_STOP_DISTANCE_METRES,
     STOP_VIEW_ARRIVALS,
@@ -152,6 +160,8 @@ def apply_stop_view(
     services: list[ServiceSpec],
     stop_view: str,
     max_live_age_seconds: int,
+    *,
+    candidates: list[Candidate] | None = None,
 ) -> dict[str, Any]:
     """Partition ETA candidates into departures/arrivals and add terminus state.
 
@@ -162,13 +172,14 @@ def apply_stop_view(
     In `both` mode, `next_bus` deliberately remains the next departure. This keeps the
     walking-time feature and existing boarding automations tied to a boardable journey.
     """
-    candidates, _ = calculate_candidates(
-        trips,
-        list(vehicles),
-        now,
-        target_stop=target_stop,
-        max_live_age_seconds=max_live_age_seconds,
-    )
+    if candidates is None:
+        candidates, _ = calculate_candidates(
+            trips,
+            list(vehicles),
+            now,
+            target_stop=target_stop,
+            max_live_age_seconds=max_live_age_seconds,
+        )
     trip_by_id = {trip.trip_id: trip for trip in trips}
     rows = [
         _enrich_row(
@@ -242,3 +253,46 @@ def apply_stop_view(
         "linking_policy": "Only an outbound live journey at the stop is labelled at stand; incoming journeys are never assumed to form the next departure.",
     }
     return snapshot
+
+
+def make_stop_snapshot(
+    trips: list[Trip],
+    gtfs_info: dict[str, object],
+    vehicles: list[LiveVehicle],
+    now: datetime,
+    target_stop: str,
+    stop_name: str,
+    services: list[ServiceSpec],
+    route_errors: dict[str, str],
+    parse_warnings: list[str],
+    max_live_age_seconds: int,
+    stop_view: str,
+) -> dict[str, Any]:
+    """Build diagnostics and the stop view from one complete ETA calculation."""
+    result = calculate_candidates(
+        trips, vehicles, now, target_stop, max_live_age_seconds
+    )
+    snapshot = make_snapshot(
+        trips,
+        gtfs_info,
+        vehicles,
+        now,
+        target_stop,
+        stop_name,
+        services,
+        route_errors,
+        parse_warnings,
+        max_live_age_seconds,
+        candidate_result=result,
+    )
+    return apply_stop_view(
+        snapshot,
+        trips,
+        vehicles,
+        now,
+        target_stop,
+        services,
+        stop_view,
+        max_live_age_seconds,
+        candidates=result[0],
+    )
