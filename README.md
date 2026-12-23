@@ -1,6 +1,6 @@
 # BODS Bus Tracker for Home Assistant
 
-[![Version](https://img.shields.io/badge/version-0.6.0-blue.svg)](https://github.com/IainPHay/home-assistant-bods-bus-tracker/releases/tag/v0.6.0)
+[![Version](https://img.shields.io/badge/version-0.6.1-blue.svg)](https://github.com/IainPHay/home-assistant-bods-bus-tracker/releases/tag/v0.6.1)
 [![HACS](https://img.shields.io/badge/HACS-custom-orange.svg)](https://www.hacs.xyz/)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.8%2B-41BDF5.svg)](https://www.home-assistant.io/)
 [![Validate](https://github.com/IainPHay/home-assistant-bods-bus-tracker/actions/workflows/validate.yml/badge.svg)](https://github.com/IainPHay/home-assistant-bods-bus-tracker/actions/workflows/validate.yml)
@@ -10,9 +10,13 @@ A native Home Assistant custom integration for English bus services using the UK
 
 It combines BODS live **SIRI-VM vehicle positions** with regional **GTFS timetables** to provide upcoming buses, live/scheduled status, estimated arrival or departure times, delay information, walking guidance, and per-service sensors directly in Home Assistant.
 
-> **Pre-1.0 software.** Version 0.6.0 has been tested primarily with Arriva North East services around Morpeth and Newcastle. The integration is designed to be generic, but wider testing across operators and BODS regions is still welcome.
+> **Pre-1.0 software.** The v0.6 series has been field-tested primarily with Arriva North East services around Morpeth and Newcastle. The integration is designed to be generic, but wider testing across operators and BODS regions is still welcome.
 
 > **Important:** BODS does not require operators to publish stop-by-stop predicted arrival times in SIRI-VM. Where no operator prediction is available, this integration estimates delay from live vehicle position and the published timetable. It should be treated as passenger information, not a guaranteed departure time.
+
+## What's new in v0.6.1
+
+This maintenance release fixes duplicate journeys across overlapping active GTFS calendars (issue #13), restores live matching for equivalent duplicates, avoids repeated ETA calculation within a stop refresh, and handles offset-free SIRI timestamps in UK service time. Existing stop configurations and entity IDs are unchanged. Older parsed timetable caches rebuild automatically. See the [changelog](CHANGELOG.md) for details.
 
 ## What's new in v0.6
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.1 — Unreleased
+## 0.6.1 — 2026-12-23
 
 - Fixed duplicate departures and arrivals caused by equivalent journeys appearing in multiple active GTFS calendars, which could also prevent live matching (issue #13).
 - Preserve journeys with different stopping patterns or intermediate times, and simultaneous journeys within the same calendar; existing conservative ambiguity handling remains in place.
