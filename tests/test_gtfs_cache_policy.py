@@ -90,6 +90,18 @@ class GTFSCachePolicyTests(unittest.TestCase):
             )
         )
 
+    def test_pre_deduplication_cache_is_invalidated(self) -> None:
+        payload = dict(self.payload)
+        payload["schema"] = 1
+        self.assertFalse(
+            cache_matches_inputs(
+                payload,
+                self.fingerprint,
+                self.service_date,
+                self.services,
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

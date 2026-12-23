@@ -401,30 +401,23 @@ def discover_stop_services(gtfs_path: Path, stop_id: str) -> StopDiscovery:
                 set(trips),
             )
 
-    discovered: dict[tuple[str, str], dict[str, object]] = {}
+    discovered: dict[tuple[str, str], tuple[str, set[str]]] = {}
     for trip_id in calling_trip_ids:
         route_id, headsign = trips[trip_id]
         route, noc, operator_name = routes[route_id]
         key = (noc, route)
-        item = discovered.setdefault(
-            key,
-            {"operator_name": operator_name, "headsigns": set()},
-        )
+        _, headsigns = discovered.setdefault(key, (operator_name, set()))
         if headsign:
-            cast_set = item["headsigns"]
-            assert isinstance(cast_set, set)
-            cast_set.add(headsign)
+            headsigns.add(headsign)
 
     choices = []
-    for (noc, route), item in discovered.items():
-        headsigns_obj = item["headsigns"]
-        assert isinstance(headsigns_obj, set)
+    for (noc, route), (operator_name, headsigns) in discovered.items():
         choices.append(
             ServiceChoice(
                 operator_noc=noc,
                 route=route,
-                operator_name=str(item["operator_name"]),
-                headsigns=tuple(sorted(str(value) for value in headsigns_obj)),
+                operator_name=operator_name,
+                headsigns=tuple(sorted(headsigns)),
             )
         )
     choices.sort(key=lambda choice: (choice.route.casefold(), choice.operator_name.casefold()))
@@ -566,11 +559,14 @@ def build_gtfs_index(
         )
         trips.append(trip)
 
+    indexed_trip_count = len(trips)
+    trips = _deduplicate_calendar_trips(trips)
     info: dict[str, object] = {
         "service_date": service_date.isoformat(),
         "relevant_trip_count": len(trips),
         "target_trip_count": sum(1 for trip in trips if trip.target(target_stop) is not None),
         "skipped_bad_time_trips": skipped_bad_times,
+        "duplicate_calendar_trips_removed": indexed_trip_count - len(trips),
     }
     return trips, info
 
@@ -581,11 +577,21 @@ def xml_text(parent: ET.Element, path: str, default: str = "") -> str:
 
 
 def parse_iso_datetime(value: str) -> datetime | None:
+    """Parse SIRI timestamps in UK service time, never the host timezone."""
     value = (value or "").strip()
     if not value:
         return None
     try:
-        return datetime.fromisoformat(value).astimezone(LOCAL_TZ)
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None:
+            # An offset-free SIRI timestamp is interpreted as English local time.
+            # At clock changes, an ambiguous or nonexistent wall time cannot
+            # safely identify a live journey without an explicit UTC offset.
+            local = parsed.replace(tzinfo=LOCAL_TZ)
+            if local.utcoffset() != local.replace(fold=1).utcoffset():
+                return None
+            return local
+        return parsed.astimezone(LOCAL_TZ)
     except ValueError:
         return None
 
@@ -680,6 +686,34 @@ def static_signature(trip: Trip) -> tuple[str, str, str, str, str, str]:
         seconds_to_hms(trip.origin.departure_s),
         seconds_to_hms(trip.destination.arrival_s),
     )
+
+
+def _deduplicate_calendar_trips(trips: list[Trip]) -> list[Trip]:
+    """Collapse identical timetables repeated across active service calendars.
+
+    A live signature alone is not proof of equivalence: intermediate stopping
+    patterns and times must also agree. Keep the largest same-calendar group
+    so genuinely simultaneous journeys are not silently reduced to one.
+    """
+    groups: dict[
+        tuple[tuple[str, str, str, str, str, str], tuple[tuple[str, int, int], ...]],
+        dict[str, list[Trip]],
+    ] = {}
+    for trip in trips:
+        timetable = tuple(
+            (stop.stop_id, stop.arrival_s, stop.departure_s) for stop in trip.stops
+        )
+        calendars = groups.setdefault((static_signature(trip), timetable), {})
+        calendars.setdefault(trip.service_id, []).append(trip)
+
+    # Ties retain the first calendar in feed order. Preserve the original
+    # ordering of the surviving trips, including simultaneous services.
+    retained_ids = {
+        trip.trip_id
+        for calendars in groups.values()
+        for trip in max(calendars.values(), key=len)
+    }
+    return [trip for trip in trips if trip.trip_id in retained_ids]
 
 
 def live_signature(vehicle: LiveVehicle) -> tuple[str, str, str, str, str, str]:
@@ -813,10 +847,8 @@ def calculate_candidates(
                 match_stats["ambiguous"] += 1
             else:
                 match_stats["unmatched"] += 1
-            if matched_trip is None:
-                continue
-
-        assert matched_trip is not None
+        if matched_trip is None:
+            continue
         progress = estimate_delay_and_progress(vehicle, matched_trip, service_date)
         if progress is None:
             continue
@@ -1008,14 +1040,18 @@ def make_snapshot(
     route_errors: dict[str, str],
     parse_warnings: list[str],
     max_live_age_seconds: int,
+    *,
+    candidate_result: tuple[list[Candidate], dict[str, int]] | None = None,
 ) -> dict[str, object]:
-    candidates, match_stats = calculate_candidates(
-        trips,
-        vehicles,
-        now,
-        target_stop=target_stop,
-        max_live_age_seconds=max_live_age_seconds,
-    )
+    if candidate_result is None:
+        candidate_result = calculate_candidates(
+            trips,
+            vehicles,
+            now,
+            target_stop=target_stop,
+            max_live_age_seconds=max_live_age_seconds,
+        )
+    candidates, match_stats = candidate_result
 
     per_service: dict[str, dict[str, object]] = {}
     for service in services:
