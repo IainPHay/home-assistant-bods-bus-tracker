@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-GTFS_INDEX_CACHE_SCHEMA = 1
+GTFS_INDEX_CACHE_SCHEMA = 2
 
 
 def cache_matches_inputs(

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 — Unreleased
+
+- Fixed duplicate departures and arrivals caused by equivalent journeys appearing in multiple active GTFS calendars, which could also prevent live matching (issue #13).
+- Preserve journeys with different stopping patterns or intermediate times, and simultaneous journeys within the same calendar; existing conservative ambiguity handling remains in place.
+- Rebuild older parsed GTFS caches automatically on upgrade so previously indexed duplicates are removed.
+
 ## 0.6.0 — 2026-09-13
 
 Stable v0.6 consolidates the beta.2–beta.7 work into one release focused on routed walking guidance, multi-stop efficiency, Home Assistant quality/lifecycle hardening, and more resilient BODS authentication handling.

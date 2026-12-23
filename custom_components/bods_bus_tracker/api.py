@@ -566,11 +566,14 @@ def build_gtfs_index(
         )
         trips.append(trip)
 
+    indexed_trip_count = len(trips)
+    trips = _deduplicate_calendar_trips(trips)
     info: dict[str, object] = {
         "service_date": service_date.isoformat(),
         "relevant_trip_count": len(trips),
         "target_trip_count": sum(1 for trip in trips if trip.target(target_stop) is not None),
         "skipped_bad_time_trips": skipped_bad_times,
+        "duplicate_calendar_trips_removed": indexed_trip_count - len(trips),
     }
     return trips, info
 
@@ -680,6 +683,34 @@ def static_signature(trip: Trip) -> tuple[str, str, str, str, str, str]:
         seconds_to_hms(trip.origin.departure_s),
         seconds_to_hms(trip.destination.arrival_s),
     )
+
+
+def _deduplicate_calendar_trips(trips: list[Trip]) -> list[Trip]:
+    """Collapse identical timetables repeated across active service calendars.
+
+    A live signature alone is not proof of equivalence: intermediate stopping
+    patterns and times must also agree. Keep the largest same-calendar group
+    so genuinely simultaneous journeys are not silently reduced to one.
+    """
+    groups: dict[
+        tuple[tuple[str, str, str, str, str, str], tuple[tuple[str, int, int], ...]],
+        dict[str, list[Trip]],
+    ] = {}
+    for trip in trips:
+        timetable = tuple(
+            (stop.stop_id, stop.arrival_s, stop.departure_s) for stop in trip.stops
+        )
+        calendars = groups.setdefault((static_signature(trip), timetable), {})
+        calendars.setdefault(trip.service_id, []).append(trip)
+
+    # Ties retain the first calendar in feed order. Preserve the original
+    # ordering of the surviving trips, including simultaneous services.
+    retained_ids = {
+        trip.trip_id
+        for calendars in groups.values()
+        for trip in max(calendars.values(), key=len)
+    }
+    return [trip for trip in trips if trip.trip_id in retained_ids]
 
 
 def live_signature(vehicle: LiveVehicle) -> tuple[str, str, str, str, str, str]:
