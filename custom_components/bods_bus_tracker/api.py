@@ -19,6 +19,7 @@ from typing import IO, Iterable
 from zoneinfo import ZoneInfo
 
 from .const import LOCAL_TIME_ZONE, SERVICE_SEPARATOR
+from .journey_observation import MatchKind, ObservationCollector
 
 LOCAL_TZ = ZoneInfo(LOCAL_TIME_ZONE)
 SIRI_NS = {"s": "http://www.siri.org.uk/siri"}
@@ -809,7 +810,13 @@ def calculate_candidates(
     now: datetime,
     target_stop: str,
     max_live_age_seconds: int,
+    *,
+    observations: ObservationCollector | None = None,
 ) -> tuple[list[Candidate], dict[str, int]]:
+    if observations is not None and observations.target_stop != target_stop:
+        raise ValueError("Observation target must match the monitored stop")
+    if observations is not None:
+        observations.clear()
     service_date = now.astimezone(LOCAL_TZ).date()
 
     by_signature: dict[tuple[str, str, str, str, str, str], list[Trip]] = defaultdict(list)
@@ -833,6 +840,7 @@ def calculate_candidates(
 
         matches = by_signature.get(live_signature(vehicle), [])
         matched_trip: Trip | None = None
+        match_kind: MatchKind = "exact"
         if len(matches) == 1:
             matched_trip = matches[0]
             match_stats["matched_exact"] += 1
@@ -842,6 +850,7 @@ def calculate_candidates(
         else:
             matched_trip, kind = fuzzy_match_trip(vehicle, trips, service_date)
             if kind == "fuzzy":
+                match_kind = "fuzzy"
                 match_stats["matched_fuzzy"] += 1
             elif kind == "ambiguous":
                 match_stats["ambiguous"] += 1
@@ -853,6 +862,10 @@ def calculate_candidates(
         if progress is None:
             continue
         delay_estimate, route_progress, distance = progress
+        if observations is not None:
+            observations.record(
+                matched_trip, vehicle, service_date, match_kind, route_progress, distance
+            )
         live_by_trip[matched_trip.trip_id] = (
             vehicle,
             delay_estimate,
