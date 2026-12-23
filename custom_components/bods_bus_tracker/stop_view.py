@@ -22,6 +22,7 @@ from .api import (
     candidate_dict,
     make_snapshot,
 )
+from .journey_observation import ObservationCollector
 from .const import (
     AT_STOP_DISTANCE_METRES,
     STOP_VIEW_ARRIVALS,
@@ -271,10 +272,13 @@ def make_stop_snapshot(
     parse_warnings: list[str],
     max_live_age_seconds: int,
     stop_view: str,
+    *,
+    observations: ObservationCollector | None = None,
 ) -> dict[str, Any]:
     """Build diagnostics and the stop view from one complete ETA calculation."""
     result = calculate_candidates(
-        trips, vehicles, now, target_stop, max_live_age_seconds
+        trips, vehicles, now, target_stop, max_live_age_seconds,
+        observations=observations,
     )
     snapshot = make_snapshot(
         trips,

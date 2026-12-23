@@ -263,3 +263,44 @@ Current branch CI after the evidence-adapter milestone:
 4. Gather real journey traces.
 5. Review false positives and false negatives.
 6. Only then decide whether `on_bus_confirmed` is reliable enough to drive ETA/notification behaviour.
+
+## BI-01 — private matched observations
+
+The optional `ObservationCollector` is scoped to a monitored stop and cleared at
+the start of every matching pass. `calculate_candidates` records each successful
+existing match before the passed-stop filter. `make_stop_snapshot` can accept the
+collector privately; it never places it in the returned snapshot. No coordinator
+subscription or production caller enables it yet. Matching, prediction, statistics,
+walking and Catchable Bus behaviour remain unchanged.
+
+The observation contains the service date, trip and vehicle identity, stop ID,
+ordered index and sequence, exact/fuzzy match kind, fix time, projected progress
+and distances to the stop and route. These private identifiers must remain in
+bounded in-memory research state and must never enter entities, logs, diagnostics
+or recorder data. Raw vehicle and traveller coordinates are never retained by the
+collector. An absent match, repeated stop occurrence, missing vehicle identity
+or multiple matched vehicles for a trip yields no usable observation.
+
+The pure `advance_observation` reducer rejects invalid, future, stale and
+off-route fixes. It requires a fresh at-stop anchor followed by a distinct,
+later fix beyond the exit radius with increasing progress. Identity changes,
+service-date changes and excessive gaps clear the anchor. Duplicate and
+out-of-order fixes cannot add evidence. A material progress reversal clears
+continuity. The provisional thresholds are 75 m enter, 120 m exit, 120 s age,
+150 s gap, 150 m lateral distance and 0.05 stop-index progress tolerance.
+These values require field validation. Missing observations are unknown.
+
+Bus-only progress cannot establish traveller route agreement, wrong-service
+evidence or alighting. BI-02 must pin the intended trip and vehicle, correlate
+fresh transient traveller and bus observations in time and space, and gate
+confirmation on genuinely distinct evidence. A parallel car or another bus may
+remain indistinguishable. Do not pass route agreement to the inference engine
+when correlation is unavailable. The existing pure state machine alone cannot
+deduplicate input observations, so the future wiring must enforce this boundary.
+No real-world boarding accuracy has been established.
+
+Synthetic tests cover exact/fuzzy matches, duplicate identities, repeated stops,
+passed-stop filtering, unchanged public snapshots, collector reset, stale and
+invalid data, duplicate/out-of-order fixes, identity changes, gaps and regression.
+The private collector can eventually support separate departure research, subject
+to a separate review. No learned ETA or new provider request is introduced.
