@@ -19,6 +19,7 @@ from custom_components.bods_bus_tracker.api import (
     Trip,
     active_services_for_date,
     build_gtfs_index,
+    calculate_candidates,
     candidate_dict,
     discover_stop_services,
     estimate_delay_and_progress,
@@ -38,6 +39,7 @@ from custom_components.bods_bus_tracker.api import (
     static_signature,
     validate_gtfs,
 )
+from custom_components.bods_bus_tracker.stop_view import apply_stop_view
 
 TZ = ZoneInfo("Europe/London")
 DAY = date(2026, 9, 11)
@@ -291,6 +293,29 @@ def test_parse_siri_valid_and_warning_paths() -> None:
     assert parse_iso_datetime("bad") is None
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2026-01-15T10:00:00", "2026-01-15T10:00:00+00:00"),
+        ("2026-07-15T10:00:00", "2026-07-15T10:00:00+01:00"),
+        ("2026-07-15T10:00:00Z", "2026-07-15T11:00:00+01:00"),
+        ("2026-07-15T10:00:00-04:00", "2026-07-15T15:00:00+01:00"),
+        ("2026-10-25T01:30:00+01:00", "2026-10-25T01:30:00+01:00"),
+        ("2026-10-25T01:30:00+00:00", "2026-10-25T01:30:00+00:00"),
+    ],
+)
+def test_siri_timestamp_uses_uk_service_timezone(value: str, expected: str) -> None:
+    parsed = parse_iso_datetime(value)
+    assert parsed is not None
+    assert parsed.isoformat() == expected
+
+
+@pytest.mark.parametrize("value", ["2026-03-29T01:30:00", "2026-10-25T01:30:00"])
+def test_offset_free_siri_timestamp_at_clock_change_is_rejected(value: str) -> None:
+    """Do not invent an instant for a missing or repeated UK wall-clock time."""
+    assert parse_iso_datetime(value) is None
+
+
 def _trip(trip_id: str = "T14", offset: int = 0) -> Trip:
     return Trip(
         trip_id=trip_id,
@@ -331,6 +356,96 @@ def _vehicle(
         ticket_service="X14",
         journey_code="1401",
     )
+
+
+def _overlapping_calendar_gtfs(
+    gtfs: Path, *, variant: str | None = None, same_calendar: bool = False
+) -> Path:
+    """Add parallel active-calendar copies of the same physical departure."""
+    with zipfile.ZipFile(gtfs) as zf:
+        files = {name: zf.read(name).decode() for name in zf.namelist()}
+    files["calendar.txt"] += "WK2,1,1,1,1,1,0,0,20260101,20261231\n"
+    for trip_id, service_id in (("T14-copy1", "ADD"), ("T14-copy2", "WK2")):
+        files["trips.txt"] += f"R14,{service_id},{trip_id},Newcastle,1401\n"
+        files["stop_times.txt"] += (
+            f"{trip_id},10:00:00,10:00:00,A,1\n"
+            f"{trip_id},10:10:00,10:10:00,B,2\n"
+            f"{trip_id},10:20:00,10:20:00,C,3\n"
+        )
+    if variant == "different_time":
+        files["stop_times.txt"] = files["stop_times.txt"].replace(
+            "T14-copy2,10:10:00,10:10:00,B,2",
+            "T14-copy2,10:12:00,10:12:00,B,2",
+        )
+    elif variant == "different_stop":
+        files["stops.txt"] += "D,d-code,Alternative,55.060,-1.000\n"
+        files["stop_times.txt"] = files["stop_times.txt"].replace(
+            "T14-copy2,10:10:00,10:10:00,B,2",
+            "T14-copy2,10:10:00,10:10:00,D,2",
+        )
+    if same_calendar:
+        files["trips.txt"] += "R14,WK,T14-second,Newcastle,1402\n"
+        files["stop_times.txt"] += (
+            "T14-second,10:00:00,10:00:00,A,1\n"
+            "T14-second,10:10:00,10:10:00,B,2\n"
+            "T14-second,10:20:00,10:20:00,C,3\n"
+        )
+    with zipfile.ZipFile(gtfs, "w") as zf:
+        for name, content in files.items():
+            zf.writestr(name, content)
+    return gtfs
+
+
+@pytest.mark.parametrize("origin_shift, match_kind", [(0, "matched_exact"), (60, "matched_fuzzy")])
+def test_overlapping_calendars_restore_unique_live_match(
+    gtfs: Path, origin_shift: int, match_kind: str
+) -> None:
+    """Issue #13: one timetable row and live match per calendar-duplicated journey."""
+    services = [ServiceSpec("ANUM", "X14")]
+    trips, info = build_gtfs_index(_overlapping_calendar_gtfs(gtfs), DAY, "B", services)
+    assert len(trips) == info["target_trip_count"] == 2  # Includes the noon trip.
+    assert info["duplicate_calendar_trips_removed"] == 2
+    now = datetime(2026, 9, 11, 10, 5, tzinfo=TZ)
+    vehicles = [_vehicle(origin_shift=origin_shift)]
+    candidates, stats = calculate_candidates(trips, vehicles, now, "B", 180)
+    assert stats[match_kind] == 1
+    assert stats["ambiguous"] == 0
+    assert len(candidates) == 2
+    assert candidates[0].realtime is True
+    assert candidates[1].realtime is False
+    rows = apply_stop_view({}, trips, vehicles, now, "B", services, "both", 180)
+    assert len(rows["departures"]) == len(rows["arrivals"]) == 2
+    assert rows["departures"][0]["realtime"] is True
+    assert rows["arrivals"][0]["realtime"] is True
+    scheduled, _ = calculate_candidates(trips, [], now, "B", 180)
+    assert len(scheduled) == 2
+    assert all(not candidate.realtime for candidate in scheduled)
+
+
+@pytest.mark.parametrize("variant", ["different_time", "different_stop"])
+def test_same_signature_with_different_stop_timetable_remains_ambiguous(
+    gtfs: Path, variant: str
+) -> None:
+    """Endpoint signatures alone cannot distinguish legitimate route variants."""
+    trips, _ = build_gtfs_index(
+        _overlapping_calendar_gtfs(gtfs, variant=variant), DAY, "B", [ServiceSpec("ANUM", "X14")]
+    )
+    assert len(trips) == 3
+    now = datetime(2026, 9, 11, 10, 5, tzinfo=TZ)
+    candidates, stats = calculate_candidates(trips, [_vehicle()], now, "B", 180)
+    assert stats["ambiguous"] == 1
+    assert all(not candidate.realtime for candidate in candidates)
+
+
+def test_overlapping_calendars_preserve_same_calendar_multiplicity(gtfs: Path) -> None:
+    """Do not collapse independent simultaneous trips within a single calendar."""
+    trips, _ = build_gtfs_index(
+        _overlapping_calendar_gtfs(gtfs, same_calendar=True), DAY, "B", [ServiceSpec("ANUM", "X14")]
+    )
+    assert {trip.trip_id for trip in trips} == {"T14", "T14-second", "TADD"}
+    now = datetime(2026, 9, 11, 10, 5, tzinfo=TZ)
+    _, stats = calculate_candidates(trips, [_vehicle()], now, "B", 180)
+    assert stats["ambiguous"] == 1
 
 
 def test_matching_geometry_and_signatures() -> None:

@@ -70,6 +70,15 @@ v0.7 starts from the stable v0.6.0 runtime and keeps the conservative BODS/GTFS 
 - Alternative routing providers are being evaluated before one is recommended for v0.7. The previously available OpenRouteService HACS custom component is currently unmaintained, so it is not being adopted blindly as the reference path.
 - Catchable-bus notifications and boarding/journey inference remain later v0.7 work and will only be promoted to trusted automations after their state logic is validated.
 
+## 0.6.1 — 2026-12-23
+
+- Fixed duplicate departures and arrivals caused by equivalent journeys appearing in multiple active GTFS calendars, which could also prevent live matching (issue #13).
+- Preserve journeys with different stopping patterns or intermediate times, and simultaneous journeys within the same calendar; existing conservative ambiguity handling remains in place.
+- Rebuild older parsed GTFS caches automatically on upgrade so previously indexed duplicates are removed.
+- Calculate live matching and ETA candidates once per stop refresh, reusing the complete result for diagnostics and arrival/departure views.
+- Interpret SIRI timestamps without a UTC offset in Europe/London, regardless of the Home Assistant host timezone; reject offset-free ambiguous or nonexistent times at clock changes rather than guessing.
+- Clarify that Arrivals includes intermediate calls as well as terminating journeys.
+
 ## 0.6.0 — 2026-09-13
 
 Stable v0.6 consolidates the beta.2–beta.7 work into one release focused on routed walking guidance, multi-stop efficiency, Home Assistant quality/lifecycle hardening, and more resilient BODS authentication handling.
