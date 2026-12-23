@@ -217,17 +217,14 @@ async def test_coordinator_collects_successful_siri_parse_and_warnings(hass) -> 
             return_value=([vehicle], None, ["parser warning"]),
         ),
         patch(
-            "custom_components.bods_bus_tracker.coordinator.make_snapshot",
+            "custom_components.bods_bus_tracker.coordinator.make_stop_snapshot",
             return_value=snapshot,
-        ) as make_snapshot,
-        patch(
-            "custom_components.bods_bus_tracker.coordinator.apply_stop_view",
-            side_effect=lambda value, *args: value,
-        ),
+        ) as make_stop_snapshot,
     ):
         await coordinator._async_update_data()
 
-    args = make_snapshot.call_args.args
+    make_stop_snapshot.assert_called_once()
+    args = make_stop_snapshot.call_args.args
     assert args[2] == [vehicle]
     assert args[8] == ["parser warning"]
 

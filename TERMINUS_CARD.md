@@ -7,7 +7,7 @@ The terminus view is designed for stops where arrivals and departures are genuin
 Reconfigure a monitored stop and choose **Stop view**:
 
 - **Departures** — the default. This preserves the normal BODS Bus Tracker boarding-time behaviour and is recommended for ordinary intermediate stops.
-- **Arrivals** — shows journeys reaching the monitored stop. Walking guidance is disabled because there is no boardable departure selected.
+- **Arrivals** — shows journeys reaching the monitored stop, including through-services which call at an intermediate stop as well as journeys which terminate there. It is not restricted to terminating journeys. Walking guidance is disabled because there is no boardable departure selected.
 - **Arrivals and departures** — intended for termini. The integration exposes separate arrival and departure lists while `Next bus`, `Leave by`, `Leave in` and `Leave now` remain tied to the next boardable departure.
 
 Existing stops which pre-date this feature continue to behave as **Departures** until explicitly reconfigured.

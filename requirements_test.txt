@@ -1,3 +1,8 @@
 pytest-homeassistant-custom-component==0.13.364
 pytest-cov>=6,<8
 mypy>=1.17,<2
+
+# Keep the HA 2026.9.1 test plugin's Bluetooth fixtures compatible.
+# These versions were verified in the last successful Validate run (#668).
+habluetooth==7.1.2
+bluetooth-auto-recovery==1.6.4

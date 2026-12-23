@@ -12,7 +12,9 @@
 - Non-trusted Catchable bus states do not produce a notification.
 - Added dedicated setup/documentation, a concrete automation example, and regression-policy tests that guard against recreating catchability from raw departure lists or local time arithmetic.
 - Controlled real Home Assistant execution validated Catchable bus → blueprint variables → Companion App notify service using timetable fallback; message formatting was then cleaned up and re-tested successfully.
-- Genuine physical zone-exit triggering and confirmation of receipt on the target phone remain the final live gate before beta.4 publication.
+- A genuine physical zone exit proved the Home Assistant zone trigger works, but exposed a blueprint condition bug: with otherwise valid Catchable bus data, the template could finish by returning the departure timestamp string instead of an explicit boolean true, so Home Assistant stopped at the condition before the notification action.
+- Fixed the condition so valid route/departure checks always render a boolean result, and added regression coverage using representative catchable-departure data.
+- End-to-end confirmation of notification receipt on the target phone remains the final live gate before beta.4 publication after re-importing the corrected blueprint.
 
 ### Integration Quality Scale hardening
 
@@ -67,6 +69,15 @@ v0.7 starts from the stable v0.6.0 runtime and keeps the conservative BODS/GTFS 
 
 - Alternative routing providers are being evaluated before one is recommended for v0.7. The previously available OpenRouteService HACS custom component is currently unmaintained, so it is not being adopted blindly as the reference path.
 - Catchable-bus notifications and boarding/journey inference remain later v0.7 work and will only be promoted to trusted automations after their state logic is validated.
+
+## 0.6.1 — 2026-12-23
+
+- Fixed duplicate departures and arrivals caused by equivalent journeys appearing in multiple active GTFS calendars, which could also prevent live matching (issue #13).
+- Preserve journeys with different stopping patterns or intermediate times, and simultaneous journeys within the same calendar; existing conservative ambiguity handling remains in place.
+- Rebuild older parsed GTFS caches automatically on upgrade so previously indexed duplicates are removed.
+- Calculate live matching and ETA candidates once per stop refresh, reusing the complete result for diagnostics and arrival/departure views.
+- Interpret SIRI timestamps without a UTC offset in Europe/London, regardless of the Home Assistant host timezone; reject offset-free ambiguous or nonexistent times at clock changes rather than guessing.
+- Clarify that Arrivals includes intermediate calls as well as terminating journeys.
 
 ## 0.6.0 — 2026-09-13
 
